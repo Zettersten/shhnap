@@ -161,7 +161,7 @@ On Windows 11, install the .NET SDK specified in `global.json` and a WinUI 3 dev
 
 ```powershell
 dotnet build src\Shnapp.App\Shnapp.App.csproj -c Debug -p:Platform=x64
-.\src\Shnapp.App\bin\x64\Debug\net10.0-windows10.0.26100.0\win-x64\Shnapp.exe
+.\src\Shnapp.App\bin\x64\Debug\net11.0-windows10.0.28000.0\win-x64\Shnapp.exe
 ```
 
 For ARM64, use `-p:Platform=ARM64`; its output is under `bin\ARM64\Debug\...\win-arm64`.

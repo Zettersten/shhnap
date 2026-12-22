@@ -8,8 +8,8 @@ if ($version -match '__' -or $checksumX64 -match '__' -or $checksumArm64 -match 
 }
 
 $windowsBuild = [int](Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name CurrentBuildNumber).CurrentBuildNumber
-if ($windowsBuild -lt 22000) {
-    throw "Shnapp requires Windows 11 (build 22000 or newer); this system is build $windowsBuild."
+if ($windowsBuild -lt 26300) {
+    throw "Shnapp requires Windows 11 version 26H2 (build 26300 or newer); this system is build $windowsBuild."
 }
 
 $architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
