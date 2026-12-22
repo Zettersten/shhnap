@@ -241,3 +241,15 @@
   .download-page .dl-build-action,
   .download-page .dl-faq summary::after { transition: none; }
 }
+
+/* macOS download section: the copy sits beside the disk-image card on wide screens. */
+.download-page .dl-mac-section { padding: clamp(3.5rem, 7vw, 5.5rem) 0; background: #f7f9fc; }
+.download-page .dl-mac-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(1.5rem, 4vw, 3.5rem); align-items: start; }
+.download-page .dl-mac-copy h2 { margin: 0 0 1rem; }
+.download-page .dl-mac-copy p { margin: 0 0 1rem; max-width: 52ch; }
+.download-page .dl-mac-card { min-height: 0; }
+.download-page .dl-mac-details { grid-column: 1 / -1; margin: 0; }
+.download-page .dl-mac-details[hidden] { display: none; }
+@media (max-width: 760px) {
+  .download-page .dl-mac-layout { grid-template-columns: 1fr; }
+}

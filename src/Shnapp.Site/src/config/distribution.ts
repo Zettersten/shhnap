@@ -19,6 +19,18 @@ export const distribution = {
   },
 } as const;
 
+/** macOS builds use their own tag family, so they never share a Windows release. */
+export const macos = {
+  label: 'macOS',
+  processor: 'Apple silicon Macs running macOS 26 or later',
+  tagPrefix: 'macos-v',
+  /** Flip to true only after the macOS build is signed and notarized. */
+  signed: false,
+} as const;
+
+/** Lists recent releases; macOS releases are picked from this list in the browser. */
+export const releasesApiUrl = `https://api.github.com/repos/${new URL(distribution.repositoryUrl).pathname.slice(1)}/releases?per_page=100`;
+
 export const releaseUrl = `${distribution.repositoryUrl}/releases`;
 export const latestReleaseUrl = `${distribution.repositoryUrl}/releases/latest`;
 export const microsoftStoreUrl = 'https://apps.microsoft.com/detail/9P7LX12F1V5L';
