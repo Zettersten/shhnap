@@ -2,6 +2,26 @@
 
 Shnapp is a free Windows 11 app. Stable tags use the form **vX.Y.Z**. The tag supplies the portable and Velopack app version **X.Y.Z** and the Store package version **X.Y.Z.0**. A tag stages a draft GitHub Release; publication is a separate, reviewed action.
 
+## Homebrew (macOS)
+
+The macOS app is distributed as a Homebrew cask, rendered from `packaging/homebrew/shnapp.rb.in` for each `macos-vX.Y.Z` release. `packaging/homebrew/render-cask.sh` fills in the version and the DMG's SHA-256.
+
+Users install from a tap, which is a separate repository named `Zettersten/homebrew-shnapp`:
+
+```sh
+brew install --cask zettersten/shnapp/shnapp
+```
+
+The macOS workflow (`.github/workflows/macos.yml`) renders the cask and pushes it to `Casks/shnapp.rb` in that repository after a release is published. The step is skipped until the `HOMEBREW_TAP_TOKEN` secret is set. The secret needs contents write access to `Zettersten/homebrew-shnapp`.
+
+One-time setup:
+
+1. Create the public repository `Zettersten/homebrew-shnapp` with a `Casks/` directory and a README.
+2. Create a fine-grained token with contents write access to that repository, and store it as the `HOMEBREW_TAP_TOKEN` secret on this repository.
+3. Publish a macOS release. The first run pushes `Casks/shnapp.rb`.
+
+Official `homebrew-cask` adoption is blocked until the app is Developer ID signed and notarized. Homebrew ends support for casks that fail Gatekeeper checks, and the unsigned cask carries a caveat that asks users to clear the quarantine flag. Remove that caveat from `packaging/homebrew/shnapp.rb.in` when signing lands.
+
 ## Channel status
 
 Use the [download page](https://shhnap.com/download/), [GitHub releases](https://github.com/Zettersten/shhnap/releases), [Scoop bucket](https://github.com/Zettersten/scoop-bucket), [Chocolatey package page](https://community.chocolatey.org/packages/shnapp), and [Microsoft Store listing](https://apps.microsoft.com/detail/9P7LX12F1V5L) for available downloads. On November 6, 2026, the [v3.0.1 release](https://github.com/Zettersten/shhnap/releases/tag/v3.0.1) and website downloads were public, and Scoop listed v3.0.1. Chocolatey v3.0.1 had been submitted for moderation; v2.1.0 remained its latest approved version. The [WinGet first-listing PR](https://github.com/microsoft/winget-pkgs/pull/445332) targeted v3.0.1 and was under Microsoft validation and review. Microsoft Store submission 2, with v3.0.1.0 x64 and ARM64 packages and refreshed screenshots, was in certification; the public Store listing still served v2.1.0.0 until approval. A catalog submission becomes available only after that catalog accepts it.

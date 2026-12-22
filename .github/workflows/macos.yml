@@ -1,0 +1,262 @@
+name: macOS build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['macos-v*']
+    paths:
+      - 'src/Shnapp.Mac/**'
+      - 'src/Shnapp.CoreBridge/**'
+      - 'src/Shnapp.Core/**'
+      - 'global.json'
+      - 'Directory.Build.props'
+      - '.github/workflows/macos.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/Shnapp.Mac/**'
+      - 'src/Shnapp.CoreBridge/**'
+      - 'src/Shnapp.Core/**'
+      - 'global.json'
+      - 'Directory.Build.props'
+      - '.github/workflows/macos.yml'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing macOS release tag to rebuild and publish (for example, macos-v2.1.0). Leave blank to build only.
+        required: false
+        type: string
+
+# macOS releases use their own tag family (macos-vX.Y.Z). The Windows workflow publishes only v* tags,
+# and its release verifier rejects unknown assets, so the DMG must never share a Windows release.
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build DMG (arm64)
+    # macOS 26 runner: the app targets the macOS 26 SDK (Liquid Glass APIs).
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Check out the requested release tag or this commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+      - name: Set up .NET from global.json
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Select Xcode 26
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          candidates=(/Applications/Xcode_26*.app)
+          if (( ${#candidates[@]} == 0 )); then
+            candidates=(/Applications/Xcode.app)
+          fi
+          xcode="$(printf '%s\n' "${candidates[@]}" | sort -V | tail -n 1)"
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          xcodebuild -version
+          sdk="$(xcrun --sdk macosx --show-sdk-version)"
+          echo "macOS SDK $sdk"
+          if [[ "${sdk%%.*}" -lt 26 ]]; then
+            echo 'The macOS 26 SDK is required.' >&2
+            exit 1
+          fi
+      - name: Build Shnapp.app
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash src/Shnapp.Mac/scripts/build-app.sh
+      # Signing spot. scripts/sign-macos.sh does nothing until MACOS_CODESIGN_IDENTITY is set.
+      # When signing is configured: add a release-signing environment to this job, import the
+      # Developer ID certificate into a temporary keychain, and notarize the DMG (see the script).
+      - name: Sign Shnapp.app (no-op until configured)
+        shell: bash
+        env:
+          SHNAPP_CODESIGN_IDENTITY: ${{ vars.MACOS_CODESIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          bash src/Shnapp.Mac/scripts/sign-macos.sh src/Shnapp.Mac/build/Shnapp.app
+      - name: Package DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash src/Shnapp.Mac/scripts/package-dmg.sh src/Shnapp.Mac/build/Shnapp.app src/Shnapp.Mac/build
+      - name: Verify DMG contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmgs=(src/Shnapp.Mac/build/Shnapp-macos-*-arm64.dmg)
+          if (( ${#dmgs[@]} != 1 )); then
+            echo 'Expected exactly one DMG.' >&2
+            exit 1
+          fi
+          (cd src/Shnapp.Mac/build && shasum -a 256 -c "$(basename "${dmgs[0]}").sha256")
+          mount="$RUNNER_TEMP/dmg-check"
+          mkdir -p "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${dmgs[0]}" >/dev/null
+          trap 'hdiutil detach "$mount" >/dev/null || true' EXIT
+          test -d "$mount/Shnapp.app"
+          test -L "$mount/Applications"
+          codesign --verify --deep --strict "$mount/Shnapp.app"
+          bundle_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$mount/Shnapp.app/Contents/Info.plist")"
+          echo "Verified Shnapp $bundle_version DMG."
+      - name: Upload DMG
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Shnapp-macos-arm64
+          path: |
+            src/Shnapp.Mac/build/Shnapp-macos-*-arm64.dmg
+            src/Shnapp.Mac/build/Shnapp-macos-*-arm64.dmg.sha256
+          if-no-files-found: error
+
+  release:
+    name: Publish macOS release
+    needs: build
+    if: >-
+      needs.build.result == 'success' && (
+        (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/macos-v')) ||
+        (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: shnapp-macos-release-${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REQUESTED_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+      MACOS_SIGNING_CONFIGURED: ${{ vars.MACOS_CODESIGN_IDENTITY != '' }}
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: refs/tags/${{ env.REQUESTED_TAG }}
+      - name: Require the release tag on main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo 'The release tag must be reachable from main.' >&2
+            exit 1
+          fi
+      - name: Download DMG
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: Shnapp-macos-arm64
+          path: release-assets
+      - name: Verify tag, version and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$REQUESTED_TAG"
+          if [[ ! "$tag" =~ ^macos-v[1-9][0-9]*\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'macOS release tags look like macos-v2.1.0.' >&2
+            exit 1
+          fi
+          shopt -s nullglob
+          dmgs=(release-assets/Shnapp-macos-*-arm64.dmg)
+          if (( ${#dmgs[@]} != 1 )); then
+            echo 'Expected exactly one DMG in the artifact.' >&2
+            exit 1
+          fi
+          name="$(basename "${dmgs[0]}")"
+          version="${name#Shnapp-macos-}"
+          version="${version%-arm64.dmg}"
+          if [[ "$tag" != "macos-v$version" ]]; then
+            echo "Tag $tag does not match the app version $version." >&2
+            exit 1
+          fi
+          (cd release-assets && shasum -a 256 -c "$name.sha256")
+          {
+            echo "TAG=$tag"
+            echo "VERSION=$version"
+            echo "DMG=$name"
+          } >> "$GITHUB_ENV"
+      - name: Create draft, upload and publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote_sha="$(git ls-remote origin "refs/tags/$TAG^{}" | cut -f1)"
+          if [[ -z "$remote_sha" ]]; then
+            remote_sha="$(git ls-remote origin "refs/tags/$TAG" | cut -f1)"
+          fi
+          if [[ "$remote_sha" != "$(git rev-parse HEAD)" ]]; then
+            echo 'The release tag moved after this build began.' >&2
+            exit 1
+          fi
+
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            echo "Shnapp for macOS $VERSION. Requires an Apple silicon Mac running macOS 26 or later."
+            echo
+            if [[ "$MACOS_SIGNING_CONFIGURED" != 'true' ]]; then
+              echo "This build is not yet signed or notarized. The first time you open it, choose Open from the Control-click menu in Finder, or run \`xattr -dr com.apple.quarantine /Applications/Shnapp.app\`."
+            fi
+          } > "$notes"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != 'true' ]]; then
+              # Published already: accept only an identical DMG, so re-running the job is safe.
+              expected_digest="sha256:$(sha256sum "release-assets/$DMG" | cut -d' ' -f1)"
+              if [[ "$(gh release view "$TAG" --json assets --jq ".assets[] | select(.name == \"$DMG\") | .digest")" != "$expected_digest" ]]; then
+                echo "Release $TAG is already public with a different DMG. Refusing to replace it." >&2
+                exit 1
+              fi
+              echo "Release $TAG is already published with this DMG."
+              exit 0
+            fi
+          else
+            gh release create "$TAG" --draft --verify-tag --latest=false \
+              --title "Shnapp for macOS $VERSION" --notes-file "$notes"
+          fi
+
+          if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != 'true' ]]; then
+            echo 'The staged release is unexpectedly public.' >&2
+            exit 1
+          fi
+          existing="$(gh release view "$TAG" --json assets --jq ".assets[] | select(.name == \"$DMG\")")"
+          if [[ -z "$existing" ]]; then
+            gh release upload "$TAG" "release-assets/$DMG" "release-assets/$DMG.sha256"
+          fi
+          gh release download "$TAG" --dir "$RUNNER_TEMP/uploaded" --pattern "$DMG" --clobber
+          cmp "release-assets/$DMG" "$RUNNER_TEMP/uploaded/$DMG"
+          gh release edit "$TAG" --draft=false --latest=false
+          gh release view "$TAG" --json isDraft,isPrerelease --jq '"published: draft=\(.isDraft) prerelease=\(.isPrerelease)"'
+      # Homebrew tap: Zettersten/homebrew-shnapp, installed with `brew install --cask zettersten/shnapp/shnapp`.
+      # Skipped until the HOMEBREW_TAP_TOKEN secret (contents write on that repository) is set.
+      - name: Update Homebrew tap
+        shell: bash
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$TAP_TOKEN" ]]; then
+            echo 'HOMEBREW_TAP_TOKEN is not set; the Homebrew cask was not updated.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          sha="$(cut -d' ' -f1 < "release-assets/$DMG.sha256")"
+          tap="$RUNNER_TEMP/homebrew-shnapp"
+          git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/Zettersten/homebrew-shnapp.git" "$tap"
+          bash packaging/homebrew/render-cask.sh "$VERSION" "$sha" "$tap/Casks/shnapp.rb"
+          cd "$tap"
+          git add Casks/shnapp.rb
+          if git diff --cached --quiet; then
+            echo 'The Homebrew cask already matches this release.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "shnapp $VERSION"
+          git push origin HEAD
+          echo "Updated the Homebrew cask to $VERSION." >> "$GITHUB_STEP_SUMMARY"
