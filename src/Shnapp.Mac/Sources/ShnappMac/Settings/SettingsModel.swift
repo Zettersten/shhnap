@@ -183,6 +183,11 @@ final class SettingsModel {
         CameraSettings.selectedDeviceID = value.cameraSourceId ?? ""
     }
 
+    /// Waits for queued settings writes, for quit.
+    func waitForSaves() async {
+        await saveQueue?.value
+    }
+
     private func save(_ value: ShnappSettings) {
         let root = root
         let previous = saveQueue

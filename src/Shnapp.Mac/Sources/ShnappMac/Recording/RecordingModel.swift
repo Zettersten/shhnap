@@ -14,6 +14,7 @@ struct RecordingOptions: Equatable {
 
     var systemAudio = false
     var microphone = false
+    var microphoneDeviceID: String? = nil
     var showsPointer = true
     var frameRate = 30
 

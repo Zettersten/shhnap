@@ -58,6 +58,7 @@ final class ScreenRecorder {
     func start(target: RecordingTarget) async throws {
         guard state == .idle else { return }
         guard ScreenCapture.hasPermission else { throw CaptureError.permissionDenied }
+        let microphoneGranted = options.microphone ? await Self.microphoneAccess() : false
         let origin = RecordingTimeline.hostNow()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let plan = try Self.plan(for: target, content: content)
@@ -95,7 +96,7 @@ final class ScreenRecorder {
                 try stream.addStreamOutput(sink, type: .audio, sampleHandlerQueue: sink.queue)
             }
             if options.microphone {
-                micActive = await Self.startMicrophone(on: sink)
+                micActive = Self.startMicrophone(on: sink, granted: microphoneGranted, deviceID: options.microphoneDeviceID)
             }
             try await stream.startCapture()
         } catch {
@@ -259,22 +260,24 @@ final class ScreenRecorder {
         max(2, Int(points) & ~1)
     }
 
-    private static func startMicrophone(on sink: RecordingSink) async -> Bool {
-        let granted: Bool
+    private static func microphoneAccess() async -> Bool {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
-            granted = true
+            return true
         case .notDetermined:
-            granted = await AVCaptureDevice.requestAccess(for: .audio)
+            return await AVCaptureDevice.requestAccess(for: .audio)
         default:
-            granted = false
+            return false
         }
+    }
+
+    private static func startMicrophone(on sink: RecordingSink, granted: Bool, deviceID: String?) -> Bool {
         guard granted else {
             LibraryStore.shared.errorMessage = "Shnapp can't use the microphone, so this recording has no microphone audio. Allow it in System Settings → Privacy & Security → Microphone."
             return false
         }
         do {
-            try sink.startMicrophone()
+            try sink.startMicrophone(deviceID: deviceID)
             return true
         } catch {
             LibraryStore.shared.errorMessage = "The microphone could not start: \(error.localizedDescription)"

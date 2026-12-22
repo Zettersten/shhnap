@@ -38,12 +38,18 @@ jobs:
     # macOS 26 runner: the app targets the macOS 26 SDK (Liquid Glass APIs).
     runs-on: macos-26
     timeout-minutes: 45
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
     steps:
       - name: Check out the requested release tag or this commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+      - name: Record the source commit
+        id: source
+        shell: bash
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Set up .NET from global.json
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
@@ -134,6 +140,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       REQUESTED_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
       MACOS_SIGNING_CONFIGURED: ${{ vars.MACOS_CODESIGN_IDENTITY != '' }}
+      BUILD_COMMIT: ${{ needs.build.outputs.commit }}
     steps:
       - name: Check out the release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -145,6 +152,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$(git rev-parse HEAD)" != "$BUILD_COMMIT" ]]; then
+            echo 'The release tag moved after the DMG was built.' >&2
+            exit 1
+          fi
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor HEAD origin/main; then
             echo 'The release tag must be reachable from main.' >&2
@@ -191,7 +202,7 @@ jobs:
           if [[ -z "$remote_sha" ]]; then
             remote_sha="$(git ls-remote origin "refs/tags/$TAG" | cut -f1)"
           fi
-          if [[ "$remote_sha" != "$(git rev-parse HEAD)" ]]; then
+          if [[ "$remote_sha" != "$BUILD_COMMIT" ]]; then
             echo 'The release tag moved after this build began.' >&2
             exit 1
           fi
@@ -225,12 +236,16 @@ jobs:
             echo 'The staged release is unexpectedly public.' >&2
             exit 1
           fi
-          existing="$(gh release view "$TAG" --json assets --jq ".assets[] | select(.name == \"$DMG\")")"
-          if [[ -z "$existing" ]]; then
-            gh release upload "$TAG" "release-assets/$DMG" "release-assets/$DMG.sha256"
-          fi
-          gh release download "$TAG" --dir "$RUNNER_TEMP/uploaded" --pattern "$DMG" --clobber
+          for asset in "$DMG" "$DMG.sha256"; do
+            existing="$(gh release view "$TAG" --json assets --jq ".assets[] | select(.name == \"$asset\")")"
+            if [[ -z "$existing" ]]; then
+              gh release upload "$TAG" "release-assets/$asset"
+            fi
+          done
+          rm -rf "$RUNNER_TEMP/uploaded"
+          gh release download "$TAG" --dir "$RUNNER_TEMP/uploaded" --pattern "$DMG" --pattern "$DMG.sha256" --clobber
           cmp "release-assets/$DMG" "$RUNNER_TEMP/uploaded/$DMG"
+          cmp "release-assets/$DMG.sha256" "$RUNNER_TEMP/uploaded/$DMG.sha256"
           gh release edit "$TAG" --draft=false --latest=false
           gh release view "$TAG" --json isDraft,isPrerelease --jq '"published: draft=\(.isDraft) prerelease=\(.isPrerelease)"'
       # Homebrew tap: Zettersten/homebrew-shnapp, installed with `brew install --cask zettersten/shnapp/shnapp`.

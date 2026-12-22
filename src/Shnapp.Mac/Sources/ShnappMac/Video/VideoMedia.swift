@@ -53,7 +53,7 @@ enum VideoMedia {
             AVLinearPCMIsBigEndianKey: false,
         ]
         let output = try AVAudioFile(forWriting: destination, settings: settings,
-                                     commonFormat: .pcmFormatInt16, interleaved: true)
+                                     commonFormat: format.commonFormat, interleaved: format.isInterleaved)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_384) else {
             throw VideoEditError("The audio could not be read.")
         }

@@ -85,6 +85,15 @@ enum AnnotationPainter {
             if let clip = mark.visibilityClip {
                 layer.clip(to: Path(clip.cgRect))
             }
+            if !mark.visibilityPolygon.isEmpty {
+                var polygon = Path()
+                for (index, point) in mark.visibilityPolygon.enumerated() {
+                    let location = CGPoint(x: point.x, y: point.y)
+                    if index == 0 { polygon.move(to: location) } else { polygon.addLine(to: location) }
+                }
+                polygon.closeSubpath()
+                layer.clip(to: polygon)
+            }
             if mark.isFlattened {
                 paintFlattened(mark, into: &layer)
                 return

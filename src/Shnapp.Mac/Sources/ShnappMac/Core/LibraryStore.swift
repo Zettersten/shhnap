@@ -92,13 +92,14 @@ final class LibraryStore {
     }
 
     func create(image: CGImage, captureKind: String) async throws -> ShnappDocument {
-        let document = ShnappDocument(
+        var document = ShnappDocument(
             id: UUID(),
             title: "Shnapp \(Date.now.formatted(date: .abbreviated, time: .shortened))",
             createdAt: Date(),
             captureKind: captureKind,
             pixelWidth: image.width,
             pixelHeight: image.height)
+        document.hasWindowShadow = captureKind == "Window" && SettingsStore.current.windowShadow
         let root = root
         try await Task.detached {
             let directory = try CoreBridge.documentDirectory(root: root, id: document.id)

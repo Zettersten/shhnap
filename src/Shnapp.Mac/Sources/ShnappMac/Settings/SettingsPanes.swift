@@ -105,8 +105,9 @@ struct RecordingSettingsPane: View {
         SettingsSection(title: "Camera", footer: cameraFooter) {
             SettingsToggleRow(
                 title: "Record camera video",
-                detail: "Place your camera on a separate layer over the screen recording.",
-                isOn: model.binding(\.videoCaptureCamera))
+                detail: "Not available yet. Recordings capture the screen and audio only.",
+                isOn: .constant(false))
+            .disabled(true)
             SettingsPickerRow(title: "Camera source for photos and recordings", selection: model.deviceBinding(\.cameraSourceId)) {
                 Text("Automatic").tag("")
                 ForEach(model.cameras) { Text($0.name).tag($0.id) }

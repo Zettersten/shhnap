@@ -191,6 +191,11 @@ final class VideoEditorModel {
     }
 
     /// Saves in order on a background task. A rejected save returns the editor to the last accepted project.
+    func waitForSaves() async {
+        await saveQueue?.value
+    }
+
+    /// Saves in order on a background task. A rejected save returns the editor to the last accepted project.
     private func persist(_ snapshot: VideoProject) {
         let previous = saveQueue
         let root = root
@@ -298,7 +303,16 @@ final class VideoEditorModel {
     func seek(to time: VideoTime) {
         let limit = max(duration, .zero)
         playhead = min(max(time, .zero), limit)
-        if isPlaying { playbackOrigin = (playhead, .now) }
+        if isPlaying {
+            playbackOrigin = (playhead, .now)
+            if let player {
+                let target = playhead.cmTime
+                Task { [weak self] in
+                    _ = await player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+                    if self?.isPlaying == true { player.play() }
+                }
+            }
+        }
         showFrame()
     }
 

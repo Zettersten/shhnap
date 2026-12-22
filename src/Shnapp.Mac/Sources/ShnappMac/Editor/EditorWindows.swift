@@ -140,6 +140,13 @@ final class EditorWindowController {
         await models[id]?.flushPendingSave()
     }
 
+    /// Writes every open editor's pending edits before the app quits.
+    func flushAllPendingSaves() async {
+        for model in models.values {
+            await model.flushPendingSave()
+        }
+    }
+
     func close(_ id: UUID) {
         windows[id]?.close()
     }

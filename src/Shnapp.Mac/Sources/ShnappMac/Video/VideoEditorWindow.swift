@@ -9,6 +9,7 @@ final class VideoEditorWindowController {
 
     private var windows: [UUID: NSWindow] = [:]
     private var closeObservers: [UUID: VideoEditorCloseObserver] = [:]
+    private var models: [UUID: VideoEditorModel] = [:]
 
     /// Opens a saved project, or brings its window forward if it is already open. Call this from the library's Videos tab or a menu item.
     func open(id: UUID) async {
@@ -47,12 +48,21 @@ final class VideoEditorWindowController {
             model.pause()
             self?.windows[id] = nil
             self?.closeObservers[id] = nil
+            self?.models[id] = nil
         }
         window.delegate = observer
         windows[id] = window
         closeObservers[id] = observer
+        models[id] = model
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
+    }
+
+    /// Waits for every open project's queued saves, for quit.
+    func waitForSaves() async {
+        for model in models.values {
+            await model.waitForSaves()
+        }
     }
 }
 

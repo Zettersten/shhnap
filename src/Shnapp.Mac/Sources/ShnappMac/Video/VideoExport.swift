@@ -48,6 +48,7 @@ enum VideoExporter {
                        progress: @escaping @Sendable (Double) -> Void) async throws {
         let duration = project.duration
         guard duration > .zero else { throw VideoEditError("The video has nothing to export.") }
+        try rejectLibraryDestination(destination, root: root)
         let fps = project.frameRate
         let frameCount = Int((Double(duration.ticks) * Double(fps) / Double(VideoTime.ticksPerSecond)).rounded(.up))
 
@@ -90,7 +91,7 @@ enum VideoExporter {
         writer.startSession(atSourceTime: .zero)
 
         let renderer = VideoRenderer(root: root)
-        async let audioDone: Void = feedAudioIfPresent(audioInput, composition: audioComposition, tracks: audioTracks, mix: audioMix)
+        async let audioDone: Void = feedAudioIfPresent(audioInput, writer: writer, composition: audioComposition, tracks: audioTracks, mix: audioMix)
 
         do {
             for index in 0..<frameCount {
@@ -105,8 +106,11 @@ enum VideoExporter {
                 try await renderer.render(project, at: time, into: buffer)
                 while !videoInput.isReadyForMoreMediaData {
                     try await Task.sleep(for: .milliseconds(2))
+                    try requireWriting(writer)
                 }
-                adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: CMTimeScale(fps)))
+                guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: CMTimeScale(fps))) else {
+                    throw writer.error ?? VideoEditError("A video frame could not be written.")
+                }
                 progress(Double(index + 1) / Double(frameCount))
             }
             videoInput.markAsFinished()
@@ -122,14 +126,21 @@ enum VideoExporter {
         }
     }
 
-    private static func feedAudioIfPresent(_ input: AVAssetWriterInput?, composition: AVComposition,
+    private static func feedAudioIfPresent(_ input: AVAssetWriterInput?, writer: AVAssetWriter, composition: AVComposition,
                                            tracks: [AVAssetTrack], mix: AVAudioMix?) async throws {
         guard let input else { return }
-        try await feedAudio(composition: composition, tracks: tracks, mix: mix, into: input)
+        try await feedAudio(composition: composition, tracks: tracks, mix: mix, writer: writer, into: input)
+    }
+
+    /// Stops with an error if the writer has failed or was cancelled, so no loop waits on a writer that will never accept data.
+    private static func requireWriting(_ writer: AVAssetWriter) throws {
+        guard writer.status == .writing else {
+            throw writer.error ?? VideoEditError("The MP4 writer stopped before the export finished.")
+        }
     }
 
     private static func feedAudio(composition: AVComposition, tracks: [AVAssetTrack], mix: AVAudioMix?,
-                                  into input: AVAssetWriterInput) async throws {
+                                  writer: AVAssetWriter, into input: AVAssetWriterInput) async throws {
         let reader = try AVAssetReader(asset: composition)
         let output = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: nil)
         output.audioMix = mix
@@ -142,10 +153,25 @@ enum VideoExporter {
             try Task.checkCancellation()
             while !input.isReadyForMoreMediaData {
                 try await Task.sleep(for: .milliseconds(2))
+                try requireWriting(writer)
             }
-            guard let sample = output.copyNextSampleBuffer() else { break }
+            guard let sample = output.copyNextSampleBuffer() else {
+                if reader.status == .failed {
+                    throw reader.error ?? VideoEditError("The audio could not be read for export.")
+                }
+                break
+            }
             input.append(sample)
         }
         input.markAsFinished()
+    }
+
+    /// Export replaces its destination, so it must never be a file inside the editable video library, including through a link.
+    private static func rejectLibraryDestination(_ destination: URL, root: URL) throws {
+        let target = destination.resolvingSymlinksInPath().standardizedFileURL.path
+        let library = root.resolvingSymlinksInPath().standardizedFileURL.path
+        if target == library || target.hasPrefix(library + "/") {
+            throw VideoEditError("Choose an export location outside the editable video library.")
+        }
     }
 }

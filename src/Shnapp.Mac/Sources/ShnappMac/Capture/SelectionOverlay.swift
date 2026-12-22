@@ -503,6 +503,10 @@ final class CaptureCoordinator {
 
     private func finish(_ image: CGImage, kind: String) async throws {
         let document = try await LibraryStore.shared.create(image: image, captureKind: kind)
+        if SettingsStore.current.autoCopy {
+            let copied = document.hasWindowShadow ? (EditorExport.withWindowShadow(image) ?? image) : image
+            EditorExport.copyToPasteboard(copied)
+        }
         await EditorWindowController.shared.open(id: document.id)
     }
 

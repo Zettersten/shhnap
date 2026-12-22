@@ -160,6 +160,8 @@ final class EditorModel {
     private var gestureBase: ShnappDocument?
     private var pointer: Pointer?
     private var saveTask: Task<Void, Never>?
+    private var lastWrite: Task<Void, Never>?
+    private var revision = 0
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     private var lastStyleEdit = Date.distantPast
 
@@ -659,9 +661,12 @@ final class EditorModel {
 
     /// Writes any pending change right away, for example when the window closes.
     func flushPendingSave() async {
-        guard saveState == .saving else { return }
-        saveTask?.cancel()
-        await save()
+        if saveState == .saving {
+            saveTask?.cancel()
+            await queueWrite().value
+        } else {
+            await lastWrite?.value
+        }
     }
 
     // MARK: Crop
@@ -960,6 +965,7 @@ final class EditorModel {
     }
 
     private func persist() {
+        revision += 1
         saveState = .saving
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -968,15 +974,28 @@ final class EditorModel {
             } catch {
                 return
             }
-            await self?.save()
+            await self?.queueWrite().value
         }
     }
 
+    /// Writes run one after another, each reading the document as it is when its turn comes.
+    private func queueWrite() -> Task<Void, Never> {
+        let previous = lastWrite
+        let write = Task { [weak self] in
+            await previous?.value
+            await self?.save()
+        }
+        lastWrite = write
+        return write
+    }
+
     private func save() async {
-        let flattened = EditorExport.flatten(document: document, base: base, assets: assets)
+        let captured = revision
+        let snapshot = document
+        let flattened = EditorExport.flatten(document: snapshot, base: base, assets: assets)
         let preview = flattened.flatMap { ImageFiles.thumbnail($0, maxSide: 960) }
         do {
-            try await LibraryStore.shared.persist(document, preview: preview)
+            try await LibraryStore.shared.persist(snapshot, preview: preview)
         } catch {
             saveState = .failed("Shnapp needs another try")
             return
@@ -984,7 +1003,9 @@ final class EditorModel {
         if let flattened {
             await writeExportPNG(flattened)
         }
-        saveState = .saved
+        if captured == revision {
+            saveState = .saved
+        }
     }
 
     /// Keeps shnapp.png current, as the Windows app does, so the footer can show its size.

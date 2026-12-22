@@ -57,8 +57,9 @@ final class RecordingSink: NSObject, SCStreamOutput, SCStreamDelegate, AVCapture
         }
     }
 
-    func startMicrophone() throws {
-        guard let device = AVCaptureDevice.default(for: .audio) else {
+    func startMicrophone(deviceID: String?) throws {
+        let device = deviceID.flatMap { AVCaptureDevice(uniqueID: $0) } ?? AVCaptureDevice.default(for: .audio)
+        guard let device else {
             throw RecordingError.microphoneUnavailable
         }
         let input = try AVCaptureDeviceInput(device: device)

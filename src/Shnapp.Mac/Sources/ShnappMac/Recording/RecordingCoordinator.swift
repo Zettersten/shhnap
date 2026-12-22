@@ -25,6 +25,7 @@ final class RecordingCoordinator {
         options = RecordingOptions(
             systemAudio: settings.videoCaptureSystemAudio,
             microphone: settings.videoCaptureMicrophone,
+            microphoneDeviceID: settings.videoMicrophoneSourceId,
             showsPointer: settings.videoCaptureCursor,
             frameRate: settings.videoFrameRate ?? 30)
         guard ScreenCapture.hasPermission else {

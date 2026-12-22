@@ -22,6 +22,16 @@ struct ShnappMacApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        Task { @MainActor in
+            await EditorWindowController.shared.flushAllPendingSaves()
+            await VideoEditorWindowController.shared.waitForSaves()
+            await SettingsModel.shared.waitForSaves()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated {
             let environment = ProcessInfo.processInfo.environment
