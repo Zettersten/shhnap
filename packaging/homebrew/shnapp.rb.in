@@ -1,0 +1,38 @@
+# Homebrew cask for Shnapp. Rendered by render-cask.sh from the macOS release DMG.
+# Copy the rendered file to Casks/shnapp.rb in a tap (for example Zettersten/homebrew-shnapp).
+cask "shnapp" do
+  version "__VERSION__"
+  sha256 "__SHA256__"
+
+  url "https://github.com/Zettersten/shhnap/releases/download/macos-v#{version}/Shnapp-macos-#{version}-arm64.dmg",
+      verified: "github.com/Zettersten/shhnap/"
+  name "Shnapp"
+  desc "Capture, annotate, and record screen video locally"
+  homepage "https://shhnap.com/"
+
+  livecheck do
+    url "https://github.com/Zettersten/shhnap/releases"
+    strategy :github_releases
+    regex(/^macos-v(\d+(?:\.\d+)+)$/i)
+  end
+
+  depends_on arch: :arm64
+  depends_on macos: ">= :tahoe"
+
+  app "Shnapp.app"
+
+  # Remove this caveat once the app is signed and notarized (see src/Shnapp.Mac/scripts/sign-macos.sh).
+  caveats <<~EOS
+    Shnapp is not yet signed or notarized by Apple, so macOS quarantines it after install.
+    Clear the quarantine flag once, then open Shnapp:
+      xattr -dr com.apple.quarantine /Applications/Shnapp.app
+    Capturing and recording need Screen Recording permission in System Settings → Privacy & Security.
+  EOS
+
+  zap trash: [
+    "~/Library/Application Support/Shnapp",
+    "~/Library/Caches/com.nenvy.shnapp.mac",
+    "~/Library/Preferences/com.nenvy.shnapp.mac.plist",
+    "~/Library/Saved Application State/com.nenvy.shnapp.mac.savedState",
+  ]
+end

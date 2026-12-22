@@ -4,6 +4,7 @@
 
 ### Added
 
+- Shnapp for macOS 3.0.1 for Apple silicon Macs running macOS 26 or later: screenshots, screen and camera capture, video recording and editing, the library, settings, and a Homebrew cask.
 - Window, display, and rectangular-region video recording with `Alt+Shift+4/3/2`, a pause/stop bar, and optional separate computer and microphone audio tracks.
 - A video library tab and a dedicated timeline editor for trimming, splitting, cutting, timed image overlays, imported audio, and MP4 export.
 - Video settings for audio, pointer visibility, and 30 or 60 fps capture.
@@ -11,6 +12,7 @@
 
 ### Changed
 
+- Shnapp now requires Windows 11 version 26H2 (build 26300) or later, and its packages are updated to current releases.
 - The photo title bar and footer use a stronger in-app acrylic blur over the live canvas.
 
 ## 2.1.0
